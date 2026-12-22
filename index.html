@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Stream & Chat Mini App</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body {
+            background-color: var(--tg-theme-bg-color, #121212);
+            color: var(--tg-theme-text-color, #ffffff);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+        .header {
+            padding: 12px 15px;
+            background: #1f1f1f;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #333;
+        }
+        .header h3 { font-size: 16px; color: #00a8ff; }
+        .user-badge { font-size: 12px; background: #333; padding: 4px 8px; border-radius: 12px; }
+
+        .video-container {
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            background: #000;
+            position: relative;
+        }
+        video, iframe { width: 100%; height: 100%; border: none; }
+
+        .ad-banner {
+            background: linear-gradient(90deg, #ff6b6b, #feca57);
+            color: #000;
+            text-align: center;
+            padding: 8px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .video-list {
+            display: flex;
+            gap: 10px;
+            padding: 10px;
+            overflow-x: auto;
+            background: #181818;
+            border-bottom: 1px solid #333;
+        }
+        .video-card {
+            min-width: 120px;
+            background: #252525;
+            padding: 8px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 12px;
+            text-align: center;
+            border: 1px solid transparent;
+            white-space: nowrap;
+        }
+        .video-card.active { border-color: #00a8ff; background: #2c3e50; }
+
+        .chat-section {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            overflow: hidden;
+        }
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-bottom: 10px;
+        }
+        .msg {
+            background: #222;
+            padding: 8px 12px;
+            border-radius: 10px;
+            font-size: 13px;
+            max-width: 85%;
+            align-self: flex-start;
+        }
+        .msg.self { background: #0088cc; align-self: flex-end; }
+        .msg span { font-size: 10px; color: #aaa; display: block; margin-bottom: 2px; }
+        .msg.self span { color: #e0e0e0; }
+
+        .chat-input {
+            display: flex;
+            gap: 8px;
+            padding-top: 8px;
+            border-top: 1px solid #333;
+        }
+        .chat-input input {
+            flex: 1;
+            padding: 10px;
+            border-radius: 20px;
+            border: none;
+            background: #252525;
+            color: #fff;
+            outline: none;
+        }
+        .chat-input button {
+            padding: 10px 16px;
+            border-radius: 20px;
+            border: none;
+            background: #00a8ff;
+            color: #fff;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h3>🎬 FreeStream TV</h3>
+        <div class="user-badge" id="userName">Guest</div>
+    </div>
+
+    <div class="video-container" id="playerBox">
+        <video id="mainVideo" controls autoplay>
+            <source src="https://www.w3schools.com/html/mov_bbb.mp4" type="video/mp4">
+            আপনার ব্রাউজার ভিডিও সাপোর্ট করছে না।
+        </video>
+    </div>
+
+    <div class="ad-banner" onclick="alert('এখানে আপনার বিজ্ঞাপনের লিংক ওপেন হবে!')">
+        📢 বিজ্ঞাপন: ফ্রি ইন্টারনেট অফার পেতে এখানে ক্লিক করুন!
+    </div>
+
+    <div class="video-list" id="videoList">
+        <div class="video-card active" onclick="changeVideo('https://www.w3schools.com/html/mov_bbb.mp4', this)">🎬 ভিডিও ১ (Demo)</div>
+        <div class="video-card" onclick="changeVideo('https://www.w3schools.com/html/movie.mp4', this)">🎬 ভিডিও ২ (Sample)</div>
+        <div class="video-card" onclick="changeEmbed('https://streamtape.com/e/example', this)">🔗 Streamtape ভিডিও</div>
+    </div>
+
+    <div class="chat-section">
+        <div class="chat-messages" id="chatBox">
+            <div class="msg"><span>Admin</span>স্বাগতম! ভিডিও দেখুন এবং নিচে চ্যাট করুন।</div>
+        </div>
+        <div class="chat-input">
+            <input type="text" id="msgInput" placeholder="কিছু লিখুন..." onkeypress="if(event.key==='Enter') sendMessage()">
+            <button onclick="sendMessage()">পাঠান</button>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        let currentUser = "User";
+        if (tg.initDataUnsafe && tg.initDataUnsafe.user) {
+            currentUser = tg.initDataUnsafe.user.first_name;
+            document.getElementById('userName').innerText = "👤 " + currentUser;
+        }
+
+        function changeVideo(url, element) {
+            document.querySelectorAll('.video-card').forEach(c => c.classList.remove('active'));
+            element.classList.add('active');
+            document.getElementById('playerBox').innerHTML = `
+                <video id="mainVideo" controls autoplay>
+                    <source src="${url}" type="video/mp4">
+                </video>`;
+        }
+
+        function changeEmbed(embedUrl, element) {
+            document.querySelectorAll('.video-card').forEach(c => c.classList.remove('active'));
+            element.classList.add('active');
+            document.getElementById('playerBox').innerHTML = `
+                <iframe src="${embedUrl}" allowfullscreen scrolling="no"></iframe>`;
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('msgInput');
+            const text = input.value.trim();
+            if (!text) return;
+
+            const chatBox = document.getElementById('chatBox');
+            const msgDiv = document.createElement('div');
+            msgDiv.className = 'msg self';
+            msgDiv.innerHTML = `<span>${currentUser}</span>${text}`;
+            chatBox.appendChild(msgDiv);
+            
+            input.value = '';
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        // Google Sheet থেকে অটোমেটিক Streamtape ভিডিও লোড করতে নিচের লিংকটি বসান এবং ফাংশনটি চালু করুন
+        const SHEET_CSV_URL = ""; 
+
+        async function loadVideosFromSheet() {
+            if (!SHEET_CSV_URL) return;
+            try {
+                const response = await fetch(SHEET_CSV_URL);
+                const data = await response.text();
+                const rows = data.split('\n').slice(1);
+                const videoListContainer = document.getElementById('videoList');
+                videoListContainer.innerHTML = '';
+
+                rows.forEach((row, index) => {
+                    const cols = row.split(',');
+                    if (cols.length >= 2) {
+                        const title = cols[0].trim();
+                        const url = cols[1].trim();
+                        if (!title || !url) return;
+
+                        const card = document.createElement('div');
+                        card.className = index === 0 ? 'video-card active' : 'video-card';
+                        card.innerText = "🎬 " + title;
+                        card.onclick = () => changeEmbed(url, card);
+                        videoListContainer.appendChild(card);
+
+                        if (index === 0) {
+                            changeEmbed(url, card);
+                        }
+                    }
+                });
+            } catch (error) {
+                console.error("ভিডিও লোড করতে সমস্যা হয়েছে:", error);
+            }
+        }
+
+        loadVideosFromSheet();
+    </script>
+</body>
+</html>
